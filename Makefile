@@ -6,6 +6,7 @@ HOOK        := require("yay-aurditor")
 .PHONY: test install uninstall
 
 test:
+	@python3 -I -B tests/unit.py
 	@tests/run.sh
 
 install:

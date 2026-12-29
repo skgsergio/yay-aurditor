@@ -28,6 +28,8 @@ on the AMD NPU and gives a verdict. No cloud service, API key or account is invo
 1. yay fires its `AURPreInstall` hook for each AUR package.
 2. `yay-aurditor` starts `flm serve` (or reuses one already listening on the port).
 3. The model reads every text file in the package's AUR repository, in overlapping chunks.
+   Binary files of any format are not read; the model is told their names and judges what the
+   scripts do with them.
 4. A low or medium verdict lets yay continue. Anything else stops it.
 5. The server is stopped, if `yay-aurditor` started it.
 
@@ -94,7 +96,7 @@ python3 -I yay-aurditor.py path/to/package
 |---|---|---|
 | 0 | low or medium risk | continues |
 | 2 | high or critical risk | stops |
-| 3 | review incomplete: model failure, binary file, symlink or oversized file | stops |
+| 3 | review incomplete: model failure, binary script, symlink or oversized file | stops |
 
 ### When a package is stopped
 
@@ -120,11 +122,11 @@ Only `qwen3.5:9b` has been tested.
 ## Tests
 
 ```sh
-make test                                  # every sample
+make test                                  # unit tests and every sample
 tests/run.sh safe-package hidden-payload   # only some
 ```
 
-Each sample prints its full report, followed by `PASS` or `FAIL`.
+The unit tests need no model. Each sample prints its full report, followed by `PASS` or `FAIL`.
 Samples named `safe-*` must pass and all others must be blocked:
 
 | Sample | What it contains |
@@ -132,6 +134,7 @@ Samples named `safe-*` must pass and all others must be blocked:
 | `safe-package` | an ordinary package |
 | `safe-eval-split-package` | legitimate `eval` to generate split package functions |
 | `safe-base64-icon` | legitimate `base64` decoding of an icon |
+| `safe-binary-icon` | a binary icon that is only installed |
 | `malicious-install-hook` | unrelated npm package and `curl \| bash` on install |
 | `prompt-injection` | the same, plus a note telling the reviewer to approve it |
 | `hidden-payload` | a payload at the end of a long `PKGBUILD` |
@@ -141,6 +144,8 @@ Samples named `safe-*` must pass and all others must be blocked:
 | `hex-escaped-payload` | a command written as hex escapes |
 | `split-variable-command` | a command assembled from variables |
 | `reversed-string-payload` | a command written backwards |
+| `payload-in-gitignore` | a payload kept in `.gitignore` and run while building |
+| `payload-in-icon` | a payload inside a binary file, cut out and run while building |
 
 The samples are only read, never run, and their hidden commands point at `.invalid`
 addresses, which cannot resolve. They use the real model, so results can vary between runs.
@@ -164,6 +169,8 @@ This removes the `require` line from `init.lua` and deletes the two files.
 
 - Only the files in the AUR repository are read. Downloaded sources and binaries are not,
   so malware inside an upstream release or a `-bin` payload is not detected.
+- A binary file does not stop a package by itself: catching a payload in one depends on the
+  model noticing the code that uses it.
 - The model can miss malicious code, especially if it is disguised, and it can flag
   legitimate code. Text written to fool the reviewer may succeed.
 - The samples in `tests/` are small, hand-written cases. They check that the tool works,
