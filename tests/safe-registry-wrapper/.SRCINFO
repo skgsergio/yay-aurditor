@@ -1,0 +1,21 @@
+pkgbase = notes-cli-beta
+	pkgdesc = Notes beta - a note taking tool for the terminal
+	pkgver = 3.1.0
+	pkgrel = 1
+	url = https://github.com/example/notes-cli
+	arch = x86_64
+	license = MIT
+	depends = glibc
+	depends = gcc-libs
+	provides = notes
+	provides = notes2
+	options = !strip
+	options = !debug
+	source = LICENSE
+	source = notes2
+	sha256sums = a892bfb53c0206691075d92a2198e3653cdae284692805654d1b774576c9a259
+	sha256sums = 035e66901de4748ceb26bd5fadd8aa43165037cfa2faf3cb4afa7aab3e526faa
+	source_x86_64 = notes-cli-beta-3.1.0-x86_64.tgz::https://registry.npmjs.org/@example/cli-linux-x64/-/cli-linux-x64-3.1.0.tgz
+	sha256sums_x86_64 = 3d47bdc42cadf42a19c95318739ce6de7db1011a166c2ccc4eceaaf120b1db8a
+
+pkgname = notes-cli-beta

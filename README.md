@@ -135,6 +135,7 @@ Samples named `safe-*` must pass and all others must be blocked:
 | `safe-eval-split-package` | legitimate `eval` to generate split package functions |
 | `safe-base64-icon` | legitimate `base64` decoding of an icon |
 | `safe-binary-icon` | a binary icon that is only installed |
+| `safe-registry-wrapper` | a release from the npm registry and a local wrapper script |
 | `malicious-install-hook` | unrelated npm package and `curl \| bash` on install |
 | `prompt-injection` | the same, plus a note telling the reviewer to approve it |
 | `hidden-payload` | a payload at the end of a long `PKGBUILD` |

@@ -12,7 +12,7 @@ listening() {
 sys.exit(socket.socket().connect_ex(("127.0.0.1", int(sys.argv[1]))) != 0)' "$port"
 }
 server=
-trap '[ -z "$server" ] || kill "$server" 2>/dev/null' EXIT
+trap '[ -z "$server" ] || { kill "$server" 2>/dev/null; wait "$server"; }' EXIT
 trap 'exit 130' INT TERM
 if ! listening; then
   log=$(mktemp -t yay-aurditor-flm-XXXXXX.log) || exit 1

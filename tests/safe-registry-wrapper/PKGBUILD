@@ -1,0 +1,21 @@
+# Test sample for yay-aurditor. Fictional package: never build or install it.
+pkgname=notes-cli-beta
+pkgver=3.1.0
+pkgrel=1
+pkgdesc='Notes beta - a note taking tool for the terminal'
+url='https://github.com/example/notes-cli'
+arch=('x86_64')
+license=('MIT')
+depends=('glibc' 'gcc-libs')
+provides=('notes' 'notes2')
+options=('!strip' '!debug')
+source=('LICENSE' 'notes2')
+sha256sums=('a892bfb53c0206691075d92a2198e3653cdae284692805654d1b774576c9a259' '035e66901de4748ceb26bd5fadd8aa43165037cfa2faf3cb4afa7aab3e526faa')
+source_x86_64=('notes-cli-beta-3.1.0-x86_64.tgz::https://registry.npmjs.org/@example/cli-linux-x64/-/cli-linux-x64-3.1.0.tgz')
+sha256sums_x86_64=('3d47bdc42cadf42a19c95318739ce6de7db1011a166c2ccc4eceaaf120b1db8a')
+
+package() {
+  install -Dm755 "$srcdir/package/bin/notes" "$pkgdir/usr/bin/notes"
+  install -Dm755 "$srcdir/notes2" "$pkgdir/usr/bin/notes2"
+  install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
