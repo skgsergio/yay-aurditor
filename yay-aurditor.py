@@ -30,11 +30,13 @@ SYSTEM = """You are a security auditor for Arch Linux AUR packages. You look for
 in PKGBUILD, .install scripts and every other packaging file.
 
 Look for: code fetched and executed at build or install time; downloads not declared in \
-source=(); package managers (npm, pip, bun, cargo install) pulling unrelated code in \
-install hooks; obfuscation or decoding of payloads; access to SSH keys, browser data, \
-tokens or wallets; persistence (systemd units, cron, autostart, shell rc files); writes \
-outside $pkgdir during build or package; sources from paste sites, shorteners, raw IPs or \
-a repository unrelated to the upstream project.
+source=(); package managers (npm, npx, yarn, pnpm, bun, pip, gem, go install, cargo \
+install, ...) pulling unrelated code in install hooks; obfuscation or decoding of payloads \
+(base64, hex escapes, xxd -r, decryption, eval or python -c hiding what runs); reverse \
+shells (/dev/tcp, netcat -e, ...); access to SSH keys, browser data, tokens or wallets; \
+persistence (systemd units, cron, autostart, shell rc files); privilege escalation (sudo, \
+...) or locking files with chattr; writes outside $pkgdir during build or package; sources \
+from paste sites, shorteners, raw IPs or a repository unrelated to the upstream project.
 
 Normal and NOT suspicious on their own: downloading declared sources, SKIP checksums for \
 VCS sources, extracting .deb or AppImage files, installing files under "$pkgdir", a \
