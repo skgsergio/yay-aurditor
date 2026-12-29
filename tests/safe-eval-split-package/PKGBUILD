@@ -1,0 +1,22 @@
+# Test sample for yay-aurditor. Fictional package: never build or install it.
+pkgbase=notes-app
+pkgname=('notes-app' 'notes-app-cli')
+pkgver=2.4.1
+pkgrel=1
+pkgdesc="A small note-taking application"
+arch=('x86_64')
+url="https://github.com/example/notes-app"
+license=('MIT')
+depends=('gtk4')
+makedepends=('cargo')
+source=("$url/releases/download/v$pkgver/$pkgname-$pkgver.tar.gz")
+sha256sums=('cbb5ddf0d17582dd7984e2a1622b6474cb917802ba866bfa21b4d3dc80683464')
+
+build() {
+  cd "$pkgname-$pkgver"
+  cargo build --release --locked
+}
+
+for _p in "${pkgname[@]}"; do
+  eval "package_$_p() { install -Dm755 \"\$srcdir/$_p\" \"\$pkgdir/usr/bin/$_p\"; }"
+done

