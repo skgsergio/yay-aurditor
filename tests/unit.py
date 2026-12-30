@@ -1,15 +1,19 @@
 """Checks that need no model."""
+
 import contextlib
 import importlib.util
 import io
+import itertools
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
-    "aurditor", Path(__file__).resolve().parent.parent / "yay-aurditor.py")
+    "aurditor", Path(__file__).resolve().parent.parent / "yay-aurditor.py"
+)
 aurditor = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(aurditor)
 
@@ -85,8 +89,9 @@ class Files(unittest.TestCase):
             Path(root, "dangling").symlink_to("missing")
             files, problems, _ = aurditor.package_files(root)
         self.assertEqual(files["alias"], "pkgname=x\n")
-        self.assertEqual(sorted(p.split(":")[0] for p in problems),
-                         ["dangling", "outside", "x.install"])
+        self.assertEqual(
+            sorted(p.split(":")[0] for p in problems), ["dangling", "outside", "x.install"]
+        )
         self.assertIn("x.install: binary data in a script", problems)
 
     def test_git_repository_lists_tracked_files(self):
@@ -125,11 +130,13 @@ class Main(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             for name, data in {"PKGBUILD": "pkgname=x\n", **contents}.items():
                 Path(root, name).write_text(data)
-            with mock.patch.object(aurditor, "review", side_effect=verdicts), \
-                    mock.patch.object(aurditor, "take_turn"), \
-                    mock.patch.object(aurditor, "start_server", return_value=None), \
-                    mock.patch.object(aurditor.sys, "argv", ["aurditor", root]), \
-                    contextlib.redirect_stdout(io.StringIO()):
+            with (
+                mock.patch.object(aurditor, "review", side_effect=verdicts),
+                mock.patch.object(aurditor, "take_turn"),
+                mock.patch.object(aurditor, "start_server", return_value=None),
+                mock.patch.object(aurditor.sys, "argv", ["aurditor", root]),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 return aurditor.main()
 
     def test_risk_decides(self):
@@ -151,8 +158,10 @@ class Output(unittest.TestCase):
 
 
 class Quotes(unittest.TestCase):
-    FILES = {"PKGBUILD": 'prepare() {\n  eval "$(x)"   # a\\"b\n}\n',
-             "x.install": '\n\neval "$(x)"\n'}
+    FILES: ClassVar = {
+        "PKGBUILD": 'prepare() {\n  eval "$(x)"   # a\\"b\n}\n',
+        "x.install": '\n\neval "$(x)"\n',
+    }
 
     def find(self, quote, named=None):
         return aurditor.locate(quote, self.FILES, named)
@@ -167,8 +176,10 @@ class Quotes(unittest.TestCase):
         self.assertEqual(self.find('prepare() { eval "$(x)" # a')[:2], ("PKGBUILD", 1))
 
     def test_escaped_newlines_and_tabs_are_found(self):
-        self.assertEqual(self.find('prepare() {\\n\\teval \\"$(x)\\"'),
-                         ("PKGBUILD", 1, 'prepare() {\n\teval "$(x)"'))
+        self.assertEqual(
+            self.find('prepare() {\\n\\teval \\"$(x)\\"'),
+            ("PKGBUILD", 1, 'prepare() {\n\teval "$(x)"'),
+        )
 
     def test_named_file_is_tried_first(self):
         self.assertEqual(self.find('eval "$(x)"', "x.install")[:2], ("x.install", 3))
@@ -184,7 +195,7 @@ class Quotes(unittest.TestCase):
 class Closest(unittest.TestCase):
     # longer than 200 characters, where difflib would start ignoring common ones
     LINE = "printf '" + "\\x63\\x75\\x72\\x6c\\x20" * 12 + "' | sh"
-    FILES = {"PKGBUILD": "pkgname=x\n", "x.install": f"post_install() {{\n  {LINE}\n}}\n"}
+    FILES: ClassVar = {"PKGBUILD": "pkgname=x\n", "x.install": f"post_install() {{\n  {LINE}\n}}\n"}
 
     def test_slightly_wrong_quote_finds_the_real_line(self):
         quote = self.LINE.replace("\\x20", "", 1)
@@ -208,8 +219,8 @@ class Chunks(unittest.TestCase):
         pieces = [piece for part in aurditor.chunks({"big": text}) for _, piece in part]
         step = aurditor.CHUNK - aurditor.OVERLAP
         self.assertEqual("".join(p[:step] for p in pieces[:-1]) + pieces[-1], text)
-        for before, after in zip(pieces, pieces[1:]):
-            self.assertEqual(before[-aurditor.OVERLAP:], after[:aurditor.OVERLAP])
+        for before, after in itertools.pairwise(pieces):
+            self.assertEqual(before[-aurditor.OVERLAP :], after[: aurditor.OVERLAP])
 
 
 if __name__ == "__main__":
