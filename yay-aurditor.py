@@ -319,7 +319,7 @@ def main():
         size = f"{len(files)} file{'s' if len(files) != 1 else ''}"
         if len(parts) > 1:
             size += f" in {len(parts)} parts"
-        print(paint("2", f"  {size} · {MODEL}"), flush=True)
+        print(paint("2", f"  Reviewing {size} · {MODEL} running on NPU with FLM"), flush=True)
         if parts:
             lock = take_turn()
             server = start_server()
