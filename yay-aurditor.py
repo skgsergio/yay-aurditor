@@ -58,11 +58,16 @@ files you could not read: installing them is normal, taking code from them is no
 build system of the declared upstream source is normal.
 
 Never decode anything (base64, hex, reversed or encrypted text, ...): you would get it wrong. \
-Hiding what runs is critical evidence by itself. In the summary say how it is hidden and how \
-it is run, and never guess or state what the hidden text contains.
+Hiding what runs is critical evidence by itself. Never guess or state what the hidden text \
+contains or does.
+
+The summary names only the kind of problem, in general words, without commands, domains, \
+addresses or what an attacker might want. For example: "A hidden command is executed during the \
+build." or "Code is downloaded and executed during installation." Never call something a reverse \
+shell, exfiltration or persistence unless the readable text plainly does that.
 
 Answer with ONLY one JSON object:
-{"risk":"low|medium|high|critical","summary":"one sentence",
+{"risk":"low|medium|high|critical","summary":"one short general sentence",
  "findings":[{"file":"name","quote":"exact line copied from the file"}]}
 Use an empty findings list when nothing is suspicious."""
 
