@@ -99,12 +99,13 @@ def report(label, seconds, summary, findings, problems, retries=0):
     if summary:
         print(wrap(clean(summary), "    "))
     for item in findings:
-        quote = clean(item.get("quote", ""), 1000)
+        quote = str(item.get("quote", "")).strip()
         name, line = item["at"] or (item.get("file"), "??")
         where = f"{clean(name)}:{line}" if quote else clean(name)
         print(f"\n  {paint(color, '●')} {paint('1', where)}")
         if quote:
-            print(f"    {paint('36', quote)}")
+            for part in quote.split("\n"):
+                print(f"    {paint('36', clean(part.strip(), 1000))}")
             if item.get("misquote"):
                 print()
                 note = "Above is the real line from the file. The model misquoted it as:"
@@ -121,9 +122,11 @@ def report(label, seconds, summary, findings, problems, retries=0):
 
 def locate(quote, files, named=None):
     """Return (file, line, quote as found) or None, trying the file the model named first.
-    Whitespace may differ, and models sometimes escape quotes and backslashes twice."""
+    Whitespace may differ, and models sometimes escape them twice."""
     order = sorted(files, key=lambda n: clean(n) != named)
-    for candidate in (quote, re.sub(r'\\(["\\])', r"\1", quote)):
+    escapes = {"n": "\n", "t": "\t"}
+    unescaped = re.sub(r'\\(["\\nt])', lambda m: escapes.get(m[1], m[1]), quote)
+    for candidate in (quote, unescaped):
         pattern = r"\s+".join(map(re.escape, candidate.split()))
         for name in order if pattern else ():
             match = re.search(pattern, files[name])
@@ -300,8 +303,10 @@ def review(batch, binaries=(), attempts=3, retried=None):
                 floor = max(floor, RANK.index(risk))
             continue
         if floor > RANK.index(verdict["risk"]):
+            verdict["summary"] = (
+                f"Kept at {RANK[floor]} because a broken reply said so. The retry said "
+                f"{verdict['risk']}: {verdict.get('summary', '')}")
             verdict["risk"] = RANK[floor]
-            verdict["summary"] = "A malformed model reply rated this higher; details unavailable."
         return verdict
     if floor:
         return {"risk": RANK[floor], "summary": "Model reply was malformed; details unavailable."}

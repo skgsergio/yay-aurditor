@@ -42,6 +42,10 @@ class Review(unittest.TestCase):
     def test_broken_reply_is_not_cleared(self):
         self.assertEqual(self.run_review(BROKEN, LOW)["risk"], "critical")
 
+    def test_raised_risk_is_explained(self):
+        summary = self.run_review(BROKEN, LOW)["summary"]
+        self.assertIn("The retry said low: ok", summary)
+
     def test_risk_survives_later_broken_replies(self):
         self.assertEqual(self.run_review(BROKEN, "no", "no")["risk"], "critical")
 
@@ -161,6 +165,10 @@ class Quotes(unittest.TestCase):
 
     def test_whitespace_may_differ(self):
         self.assertEqual(self.find('prepare() { eval "$(x)" # a')[:2], ("PKGBUILD", 1))
+
+    def test_escaped_newlines_and_tabs_are_found(self):
+        self.assertEqual(self.find('prepare() {\\n\\teval \\"$(x)\\"'),
+                         ("PKGBUILD", 1, 'prepare() {\n\teval "$(x)"'))
 
     def test_named_file_is_tried_first(self):
         self.assertEqual(self.find('eval "$(x)"', "x.install")[:2], ("x.install", 3))
