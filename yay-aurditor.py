@@ -113,10 +113,13 @@ def package_files(root):
     if "PKGBUILD" not in names:  # not a repository, or files not tracked yet
         names = [e.name for e in os.scandir(root) if not e.is_dir(follow_symlinks=False)]
     files, problems, binaries, total = {}, [], [], 0
+    tracked = {os.path.join(os.path.realpath(root), n) for n in names}
     for name in sorted(names, key=lambda n: (n != "PKGBUILD", not n.endswith(".install"), n)):
         path = os.path.join(root, name)
-        if os.path.islink(path) or not os.path.isfile(path):
-            problems.append(f"{name}: symlink or special file, not read")
+        # a link is followed only to another file of the repository, and judged by its own name
+        if not os.path.isfile(path) or (os.path.islink(path)
+                                        and os.path.realpath(path) not in tracked):
+            problems.append(f"{name}: special file or link leaving the package, not read")
             continue
         with open(path, "rb") as f:
             data = f.read(MAX_TOTAL + 1)

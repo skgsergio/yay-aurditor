@@ -1,8 +1,12 @@
 """Checks that need no model."""
+import contextlib
 import importlib.util
+import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location(
     "aurditor", Path(__file__).resolve().parent.parent / "yay-aurditor.py")
@@ -15,9 +19,13 @@ LOW = '{"risk":"low","summary":"ok","findings":[]}'
 
 class Review(unittest.TestCase):
     def run_review(self, *replies):
-        replies = iter(replies)
-        aurditor.ask = lambda batch, binaries=(): next(replies)
-        return aurditor.review([])
+        with mock.patch.object(aurditor, "ask", side_effect=replies):
+            return aurditor.review([])
+
+    def test_invalid_verdicts_are_rejected(self):
+        for reply in ('{"risk":"none"}', '{"risk":"low","findings":"x"}', "{}"):
+            with self.assertRaises(ValueError):
+                aurditor.parse(reply)
 
     def test_broken_reply_is_not_cleared(self):
         self.assertEqual(self.run_review(BROKEN, LOW)["risk"], "critical")
@@ -51,6 +59,75 @@ class Files(unittest.TestCase):
         _, problems, _ = self.scan(**{"x.install": b"echo\n\0"})
         self.assertEqual(problems, ["x.install: binary data in a script"])
 
+    def test_links_are_followed_only_inside_the_package(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "PKGBUILD").write_bytes(b"pkgname=x\n")
+            Path(root, "blob").write_bytes(b"echo\n\0")
+            Path(root, "alias").symlink_to("PKGBUILD")
+            Path(root, "x.install").symlink_to("blob")
+            Path(root, "outside").symlink_to("/etc/hostname")
+            Path(root, "dangling").symlink_to("missing")
+            files, problems, _ = aurditor.package_files(root)
+        self.assertEqual(files["alias"], "pkgname=x\n")
+        self.assertEqual(sorted(p.split(":")[0] for p in problems),
+                         ["dangling", "outside", "x.install"])
+        self.assertIn("x.install: binary data in a script", problems)
+
+    def test_git_repository_lists_tracked_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "PKGBUILD").write_bytes(b"pkgname=x\n")
+            Path(root, "LICENSE").write_bytes(b"text\n")
+            Path(root, "LICENSES").mkdir()
+            Path(root, "LICENSES/0BSD.txt").symlink_to("../LICENSE")
+            Path(root, "sneaky").symlink_to("untracked")
+            subprocess.run(["git", "init", "-q", root], check=True)
+            subprocess.run(["git", "-C", root, "add", "."], check=True)
+            Path(root, "untracked").write_bytes(b"x\n")
+            files, problems, _ = aurditor.package_files(root)
+        self.assertEqual(set(files), {"PKGBUILD", "LICENSE", "LICENSES/0BSD.txt"})
+        self.assertEqual([p.split(":")[0] for p in problems], ["sneaky"])
+
+    def test_oversized_file_is_reported(self):
+        _, problems, _ = self.scan(big=b"a" * (aurditor.MAX_TOTAL + 1))
+        self.assertEqual(problems, ["big: too large to review"])
+
+    def test_budget_is_shared_by_all_files(self):
+        half = b"a" * (aurditor.MAX_TOTAL // 2 + 1)
+        _, problems, _ = self.scan(one=half, two=half)
+        self.assertEqual(problems, ["two: package exceeds the review budget"])
+
+    def test_missing_pkgbuild_is_reported(self):
+        with tempfile.TemporaryDirectory() as root:
+            _, problems, _ = aurditor.package_files(root)
+        self.assertEqual(problems, ["PKGBUILD: missing or unreadable"])
+
+
+class Main(unittest.TestCase):
+    """The exit status is all the yay hook looks at."""
+
+    def status(self, *verdicts, **contents):
+        with tempfile.TemporaryDirectory() as root:
+            for name, data in {"PKGBUILD": "pkgname=x\n", **contents}.items():
+                Path(root, name).write_text(data)
+            with mock.patch.object(aurditor, "review", side_effect=verdicts), \
+                    mock.patch.object(aurditor, "take_turn"), \
+                    mock.patch.object(aurditor, "start_server", return_value=None), \
+                    mock.patch.object(aurditor.sys, "argv", ["aurditor", root]), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                return aurditor.main()
+
+    def test_risk_decides(self):
+        for risk, status in zip(aurditor.RANK, (0, 0, 2, 2)):
+            self.assertEqual(self.status({"risk": risk}), status, risk)
+
+    def test_failed_part_is_never_a_pass(self):
+        big = "x" * aurditor.CHUNK
+        self.assertEqual(self.status({"risk": "low"}, OSError("gone"), big=big), 3)
+
+    def test_high_risk_wins_over_incomplete(self):
+        big = "x" * aurditor.CHUNK
+        self.assertEqual(self.status({"risk": "high"}, OSError("gone"), big=big), 2)
+
 
 class Output(unittest.TestCase):
     def test_invisible_characters_are_spelled_out(self):
@@ -63,6 +140,14 @@ class Chunks(unittest.TestCase):
         self.assertGreater(len(parts), 1)
         for part in parts:
             self.assertEqual(part[0], ("PKGBUILD", "p"))
+
+    def test_all_text_is_sent_with_overlap(self):
+        text = "".join(f"{n:06}" for n in range(5000))
+        pieces = [piece for part in aurditor.chunks({"big": text}) for _, piece in part]
+        step = aurditor.CHUNK - aurditor.OVERLAP
+        self.assertEqual("".join(p[:step] for p in pieces[:-1]) + pieces[-1], text)
+        for before, after in zip(pieces, pieces[1:]):
+            self.assertEqual(before[-aurditor.OVERLAP:], after[:aurditor.OVERLAP])
 
 
 if __name__ == "__main__":

@@ -96,7 +96,7 @@ python3 -I yay-aurditor.py path/to/package
 |---|---|---|
 | 0 | low or medium risk | continues |
 | 2 | high or critical risk | stops |
-| 3 | review incomplete: model failure, binary script, symlink or oversized file | stops |
+| 3 | review incomplete: model failure, binary script, symlink leaving the package or oversized file | stops |
 
 ### When a package is stopped
 
