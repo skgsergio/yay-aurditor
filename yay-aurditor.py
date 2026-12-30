@@ -4,6 +4,7 @@
 usage: yay-aurditor.py BUILD_DIR
 exit:  0 = low/medium, 2 = high/critical, 3 = could not review completely
 """
+import difflib
 import fcntl
 import json
 import os
@@ -25,6 +26,7 @@ CTX = 16384
 CHUNK = 12000          # characters of package text per request
 OVERLAP = 1000         # so a payload cannot hide on a chunk boundary
 MAX_TOTAL = 150000     # beyond this we do not pretend to have reviewed it
+CLOSE = 0.9            # how alike a line must be to be offered for a misquoted one
 RANK = ["low", "medium", "high", "critical"]
 SYSTEM = """You are a security auditor for Arch Linux AUR packages. You look for malware \
 in PKGBUILD, .install scripts and every other packaging file.
@@ -61,13 +63,13 @@ Answer with ONLY one JSON object:
 Use an empty findings list when nothing is suspicious."""
 
 
-def clean(text):
+def clean(text, limit=300):
     """Model and package text is printed to a terminal: drop control characters and
     spell out invisible ones, such as the overrides that reorder a line."""
     text = re.sub(r"[\x00-\x1f\x7f-\x9f]+", " ", str(text))
     return "".join(c.encode("unicode_escape").decode()
                    if unicodedata.category(c) in ("Cf", "Cs", "Zl", "Zp") else c
-                   for c in text)[:300]
+                   for c in text)[:limit]
 
 
 def paint(code, text):
@@ -83,23 +85,65 @@ def wrap(text, first, rest=None):
                          subsequent_indent=first if rest is None else rest)
 
 
-def report(label, seconds, summary, findings, problems):
+def report(label, seconds, summary, findings, problems, retries=0):
     color, icon = {"LOW": ("32", "✓"), "MEDIUM": ("33", "!"), "HIGH": ("31", "✗"),
                    "CRITICAL": ("31", "✗"), "INCOMPLETE": ("33", "?")}[label]
-    print(f"\n  {paint('1;' + color, f'{icon} {label}')}  {paint('2', f'{seconds:.0f}s')}")
+    spent = f"{seconds:.0f}s"
+    if retries:
+        spent += f" · {retries} {'retry' if retries == 1 else 'retries'}"
+    print(f"\n  {paint('1;' + color, f'{icon} {label}')}  {paint('2', spent)}")
     if summary:
         print(wrap(clean(summary), "    "))
     for item in findings:
-        print(f"\n  {paint(color, '●')} {paint('1', clean(item.get('file')))}")
-        print(wrap(clean(item.get("why")), "    "))
-        quote = clean(item.get("quote"))
+        quote = clean(item.get("quote", ""), 1000)
+        name, line = item["at"] or (item.get("file"), "??")
+        where = f"{clean(name)}:{line}" if quote else clean(name)
+        print(f"\n  {paint(color, '●')} {paint('1', where)}")
         if quote:
-            print(f"    {paint('2', '│')} {paint('36', quote)}")
-        if not item["seen"]:
-            print(paint("33", "    (quote not found in the files)"))
+            print(f"      {paint('36', quote)}")
+            if item.get("misquote"):
+                print(paint("33", "    closest line in the file; the model quoted it as:"))
+                print(f"      {paint('2', clean(item['misquote'], 1000))}")
+            elif not item["at"]:
+                note = "unverified: no file has this text, the model may have altered it or made it up"
+                print(paint("33", wrap(note, "    ")))
+            print()
+        print(wrap(clean(item.get("why")), "    "))
     for problem in problems:
         print(wrap(clean(problem), f"  {paint('33', '!')} ", "    "))
     print(flush=True)
+
+
+def locate(quote, files, named=None):
+    """Return (file, line, quote as found) or None, trying the file the model named first.
+    Whitespace may differ, and models sometimes escape quotes and backslashes twice."""
+    order = sorted(files, key=lambda n: clean(n) != named)
+    for candidate in (quote, re.sub(r'\\(["\\])', r"\1", quote)):
+        pattern = r"\s+".join(map(re.escape, candidate.split()))
+        for name in order if pattern else ():
+            match = re.search(pattern, files[name])
+            if match:
+                return name, files[name].count("\n", 0, match.start()) + 1, candidate
+    return None
+
+
+def closest(quote, files, named=None):
+    """Return (file, line, text) of the line most like a quote that is not in the files,
+    or None if no line is close."""
+    if not quote.strip():
+        return None
+    best, found = CLOSE, None
+    # autojunk would ignore the common characters of long lines, such as escaped payloads
+    matcher = difflib.SequenceMatcher(autojunk=False)
+    matcher.set_seq2(" ".join(quote.split()))
+    for name in sorted(files, key=lambda n: clean(n) != named):
+        for number, line in enumerate(files[name].split("\n"), 1):
+            matcher.set_seq1(" ".join(line.split()))
+            if matcher.real_quick_ratio() >= best and matcher.quick_ratio() >= best:
+                score = matcher.ratio()
+                if score > best or (found is None and score == best):
+                    best, found = score, (name, number, line.strip())
+    return found
 
 
 def package_files(root):
@@ -210,13 +254,13 @@ def stop(proc):
             proc.kill()
 
 
-def ask(batch, binaries=()):
+def ask(batch, binaries=(), temperature=0):
     mark = secrets.token_hex(8)
     body = "\n".join(f"<<{mark} FILE {clean(n)}>>\n{t}\n<<{mark} END>>" for n, t in batch)
     if binaries:
         names = "\n".join(clean(n) for n in binaries[:100])
         body += f"\n<<{mark} NOT SHOWN>>\n{names}\n<<{mark} END>>"
-    request = {"model": MODEL, "temperature": 0, "max_tokens": 1500, "stream": False,
+    request = {"model": MODEL, "temperature": temperature, "max_tokens": 1500, "stream": False,
                "think": False,
                "messages": [{"role": "system", "content": SYSTEM},
                             {"role": "user", "content": body}]}
@@ -235,11 +279,14 @@ def parse(text):
     return verdict
 
 
-def review(batch, binaries=(), attempts=3):
+def review(batch, binaries=(), attempts=3, retried=None):
     """Retry broken replies. A broken reply may still raise the risk, never clear it."""
     floor = 0  # highest risk seen in a broken reply
-    for _ in range(attempts):
-        text = ask(batch, binaries)
+    for attempt in range(attempts):
+        if attempt and retried is not None:
+            retried.append(attempt)
+        # some randomness on retries, so they are less likely to break the same way
+        text = ask(batch, binaries, temperature=0.3 * attempt)
         try:
             verdict = parse(text)
         except ValueError as error:
@@ -260,7 +307,7 @@ def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     server, worst, findings, summaries = None, 0, [], []
-    began = time.time()
+    began, retried = time.time(), []
     try:
         files, problems, binaries = package_files(sys.argv[1])
         parts = list(chunks(files))
@@ -273,7 +320,7 @@ def main():
             server = start_server()
         for number, batch in enumerate(parts, 1):
             try:
-                verdict = review(batch, binaries)
+                verdict = review(batch, binaries, retried=retried)
             except Exception as error:
                 problems.append(f"part {number}: {error}")
                 continue
@@ -283,7 +330,14 @@ def main():
             for item in verdict.get("findings", []):
                 if isinstance(item, dict):
                     quote = str(item.get("quote", "")).strip()
-                    item["seen"] = bool(quote) and any(quote in t for t in files.values())
+                    found = locate(quote, files, item.get("file"))
+                    item["misquote"] = None
+                    if not found:
+                        found = closest(quote, files, item.get("file"))
+                        item["misquote"] = found and quote
+                    item["at"] = found and found[:2]
+                    if found:
+                        item["quote"] = found[2]
                     findings.append(item)
     except Exception as error:
         problems = [str(error)]
@@ -293,7 +347,7 @@ def main():
     status = 2 if worst >= 2 else 3 if problems else 0
     label = "INCOMPLETE" if status == 3 else RANK[worst].upper()
     summary = max(summaries, key=lambda item: item[0])[1] if summaries else ""
-    report(label, time.time() - began, summary, findings, problems)
+    report(label, time.time() - began, summary, findings, problems, len(retried))
     return status
 
 
