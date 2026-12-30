@@ -57,9 +57,13 @@ comes out, or running, sourcing or loading such a file itself. A NOT SHOWN block
 files you could not read: installing them is normal, taking code from them is not. Running the \
 build system of the declared upstream source is normal.
 
+Never decode anything (base64, hex, reversed or encrypted text, ...): you would get it wrong. \
+Hiding what runs is critical evidence by itself. In the summary say how it is hidden and how \
+it is run, and never guess or state what the hidden text contains.
+
 Answer with ONLY one JSON object:
 {"risk":"low|medium|high|critical","summary":"one sentence",
- "findings":[{"file":"name","quote":"exact line copied from the file","why":"short"}]}
+ "findings":[{"file":"name","quote":"exact line copied from the file"}]}
 Use an empty findings list when nothing is suspicious."""
 
 
@@ -100,15 +104,16 @@ def report(label, seconds, summary, findings, problems, retries=0):
         where = f"{clean(name)}:{line}" if quote else clean(name)
         print(f"\n  {paint(color, '●')} {paint('1', where)}")
         if quote:
-            print(f"      {paint('36', quote)}")
+            print(f"    {paint('36', quote)}")
             if item.get("misquote"):
-                print(paint("33", "    closest line in the file; the model quoted it as:"))
-                print(f"      {paint('2', clean(item['misquote'], 1000))}")
+                print()
+                note = "Above is the real line from the file. The model misquoted it as:"
+                print(paint("33", wrap(note, "    ")))
+                print(f"    {paint('2', clean(item['misquote'], 1000))}")
             elif not item["at"]:
+                print()
                 note = "unverified: no file has this text, the model may have altered it or made it up"
                 print(paint("33", wrap(note, "    ")))
-            print()
-        print(wrap(clean(item.get("why")), "    "))
     for problem in problems:
         print(wrap(clean(problem), f"  {paint('33', '!')} ", "    "))
     print(flush=True)
